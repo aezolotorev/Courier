@@ -18,8 +18,9 @@ public class NetworkManager : MonoBehaviour
 
     public static NetworkManager Instance;
 
-    public string ServerIP = "127.0.0.1";
+    public string TCPServerIP = "127.0.0.1";
     public int TcpPort = 7777;
+    public string UPDServerIP = "127.0.0.1";
     public int UdpPort = 7778;
 
     private TcpMessageHandler _tcpMessageHandler;
@@ -56,11 +57,7 @@ public class NetworkManager : MonoBehaviour
     {
         ConnectToServer();
     }
-
-    // ======================
-    // Подключение
-    // ======================
-
+   
     public async void ConnectToServer()
     {
         _cancellationTokenSource = new CancellationTokenSource();
@@ -70,15 +67,14 @@ public class NetworkManager : MonoBehaviour
         try
         {
             _tcpClient = new TcpClient();
-            await _tcpClient.ConnectAsync(ServerIP, TcpPort);
+            await _tcpClient.ConnectAsync(TCPServerIP, TcpPort);
             _tcpStream = _tcpClient.GetStream();
 
-            // Отправляем LOGIN
+            
             string loginMessage = $"LOGIN:{Username}\n";
             byte[] loginBytes = Encoding.UTF8.GetBytes(loginMessage);
             await _tcpStream.WriteAsync(loginBytes, 0, loginBytes.Length);
-
-            // Читаем ID
+            
             var lengthBytes = new byte[4];
             await _tcpStream.ReadAsync(lengthBytes, 0, 4);
             int length = BitConverter.ToInt32(lengthBytes, 0);
@@ -103,7 +99,7 @@ public class NetworkManager : MonoBehaviour
 
                 // ✅ Запускаем UDP
                 _udpClient = new UdpClient(0);
-                _udpServerEP = new IPEndPoint(IPAddress.Parse(ServerIP), UdpPort);
+                _udpServerEP = new IPEndPoint(IPAddress.Parse(UPDServerIP), UdpPort);
                 _ = ListenUdpAsync(_cancellationTokenSource.Token);
 
                 _isInitialized = true;
@@ -289,10 +285,7 @@ public class NetworkManager : MonoBehaviour
         }
     }
 
-    // ======================
-    // UDP Listener
-    // ======================
-
+   
     private async UniTask ListenUdpAsync(CancellationToken token)
     {
         while (_udpClient != null && !token.IsCancellationRequested)
@@ -324,8 +317,8 @@ public class NetworkManager : MonoBehaviour
     {
         if (string.IsNullOrEmpty(PlayerId) || _udpClient == null || _udpServerEP == null) return;
        
-        string json = JsonConvert.SerializeObject(positionUpdate);
-        byte[] data = Encoding.UTF8.GetBytes(json);
+        ConvertDataToBytes(positionUpdate,out var data, out var lengthBytes);
+        
         await _udpClient.SendAsync(data, data.Length, _udpServerEP);
     }
 
@@ -352,15 +345,10 @@ public class NetworkManager : MonoBehaviour
         var command = new CommandUpdate
         {
             TypeCommand = "TAKE_ORDER",
-            OrderId = orderId
+            Payload = orderId
         };
 
-        string json = JsonConvert.SerializeObject(command);
-        byte[] data = Encoding.UTF8.GetBytes(json);
-        var lengthBytes = BitConverter.GetBytes(data.Length);
-
-        await _tcpStream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
-        await _tcpStream.WriteAsync(data, 0, data.Length, _cancellationTokenSource.Token);
+        await SendDataByTCPStream(command, _tcpStream);
 
         Debug.Log($"[TCP] Отправлена команда TAKE_ORDER для заказа {orderId}");
     }
@@ -372,15 +360,10 @@ public class NetworkManager : MonoBehaviour
         var command = new CommandUpdate
         {
             TypeCommand = "PICKUP_ORDER",
-            OrderId = orderId
+            Payload = orderId
         };
 
-        string json = JsonConvert.SerializeObject(command);
-        byte[] data = Encoding.UTF8.GetBytes(json);
-        var lengthBytes = BitConverter.GetBytes(data.Length);
-
-        await _tcpStream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
-        await _tcpStream.WriteAsync(data, 0, data.Length, _cancellationTokenSource.Token);
+        await SendDataByTCPStream(command, _tcpStream);
 
         Debug.Log($"[TCP] Отправлена команда PICKUP_ORDER для заказа {orderId}");
     }
@@ -392,15 +375,10 @@ public class NetworkManager : MonoBehaviour
         var command = new CommandUpdate
         {
             TypeCommand = "DELIVER_ORDER",
-            OrderId = orderId
+            Payload = orderId
         };
 
-        string json = JsonConvert.SerializeObject(command);
-        byte[] data = Encoding.UTF8.GetBytes(json);
-        var lengthBytes = BitConverter.GetBytes(data.Length);
-
-        await _tcpStream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
-        await _tcpStream.WriteAsync(data, 0, data.Length, _cancellationTokenSource.Token);
+        await SendDataByTCPStream(command, _tcpStream);
 
         Debug.Log($"[TCP] Отправлена команда DELIVER_ORDER для заказа {orderId}");
     }
@@ -416,44 +394,58 @@ public class NetworkManager : MonoBehaviour
         };
 
         var updates = new[] { update };
-        string json = JsonConvert.SerializeObject(updates);
-        byte[] data = Encoding.UTF8.GetBytes(json);
-        var lengthBytes = BitConverter.GetBytes(data.Length);
-
-        await _tcpStream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
-        await _tcpStream.WriteAsync(data, 0, data.Length);
+        
+        await SendDataByTCPStream(updates, _tcpStream);
+    }
+    
+    private void ConvertDataToBytes(object value, out byte[] data, out byte[] lengthBytes)
+    {
+        var json = JsonConvert.SerializeObject(value);
+        data = Encoding.UTF8.GetBytes(json);
+        lengthBytes = BitConverter.GetBytes(data.Length);
     }
 
-    // ======================
-    // Отключение
-    // ======================
-
+    private async UniTask SendByTCPStream( byte[] data,  byte[] lengthBytes, NetworkStream stream)
+    {
+        try
+        {
+            await stream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
+            await stream.WriteAsync(data, 0, data.Length);
+        }
+        catch
+        {
+            Console.WriteLine("[TCP] Ошибка отправки данных");
+        }
+    }
+    
+    private async UniTask SendDataByTCPStream(object value, NetworkStream stream)
+    {
+        ConvertDataToBytes(value, out var data, out var lengthBytes);
+        await SendByTCPStream(data, lengthBytes, stream);
+    }
+    
     public async void DisconnectFromServer()
     {
-        if (_cancellationTokenSource != null && !_cancellationTokenSource.IsCancellationRequested)
-        {
-            _cancellationTokenSource.Cancel();
-        }
-
-        _tcpClient?.Close();
-        _udpClient?.Close();
-
-        
+        Debug.Log("[TCP] EXIT Отключение от сервера");
         if (_tcpStream == null || !_tcpClient.Connected) return;
 
         var command = new CommandUpdate
         {
-            TypeCommand = "EXIT"
+            TypeCommand = "EXIT",
         };
 
-        string json = JsonConvert.SerializeObject(command);
-        byte[] data = Encoding.UTF8.GetBytes(json);
-        var lengthBytes = BitConverter.GetBytes(data.Length);
-
-        await _tcpStream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
-        await _tcpStream.WriteAsync(data, 0, data.Length, _cancellationTokenSource.Token);
-
+        await SendDataByTCPStream(command, _tcpStream);
+        
+        Debug.Log("[TCP] EXIT сообщение отправлено");
+        await UniTask.Delay(100);
+        if (_cancellationTokenSource != null && !_cancellationTokenSource.IsCancellationRequested)
+        {
+            _cancellationTokenSource.Cancel();
+        }
+        
         Debug.Log("[TCP] Отправлена команда EXIT");
+        _tcpClient?.Close();
+        _udpClient?.Close();
         PlayerId = "";
     }
 

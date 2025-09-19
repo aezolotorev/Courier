@@ -10,10 +10,12 @@ public class TcpServer
     private TcpListener _listener;
     private bool _running = true;
     private UdpServer _udpServer;
+    private OrderManager _orderManager;
 
     public TcpServer(UdpServer udpServer)
     {
         _udpServer = udpServer;
+        _orderManager = new OrderManager(this);
     }
 
     public async Task StartAsync(int port)
@@ -21,32 +23,12 @@ public class TcpServer
         _listener = new TcpListener(IPAddress.Any, port);
         _listener.Start();
         Console.WriteLine($"[TCP] Сервер запущен на порту {port}");
-        _ = OrderGeneratorLoop();
+        _ =_orderManager.OrderGeneratorLoop();
+        
         while (_running)
         {
             var client = await _listener.AcceptTcpClientAsync();
             _ = HandleClientAsync(client);
-        }
-    }
-    
-    private async Task OrderGeneratorLoop()
-    {
-        while (_running)
-        {
-            try
-            {
-                await Task.Delay(10000);
-                var newOrder = OrderManager.GenerateOrder();
-
-                var orderUpdate = new OrderUpdate { Order = newOrder, Type = "NEW" };
-                await BroadcastOrderUpdateToAll(orderUpdate);
-
-                Console.WriteLine($"[UDP] Создан новый заказ: {newOrder.Description} ({newOrder.Reward}$)");
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
         }
     }
 
@@ -93,19 +75,15 @@ public class TcpServer
                 await stream.WriteAsync(data, 0, data.Length);
 
                 Console.WriteLine($"[TCP] Игрок {username} ({playerId}) подключился");
-               
-                // ✅ Отправляем заказы по TCP
+                
                 await SendActiveOrdersToPlayerViaTcp(playerId, stream);
-
-                // ✅ Рассылаем нового игрока всем остальным
+                
                 await BroadcastNewPlayerAsync(player);
-
-                // ✅ Отправляем новому игроку всех остальных игроков
+                
                 await SendAllPlayersToNewPlayer(player);
                 
                 await SendCurrentAnimationStatesToPlayer(playerId, stream);
-
-                // Держим соединение для команд
+               
                 while (client.Connected)
                 {
                     var lengthBytesS = new byte[4];
@@ -166,17 +144,9 @@ public class TcpServer
         }
         finally
         {
-            if (!string.IsNullOrEmpty(playerId))
-            {
-                var player = PlayerManager.GetPlayer(playerId);
-                if (player != null)
-                {
-                    SaveManager.SavePlayer(player);
-                    PlayerManager.RemovePlayer(playerId);
-                }
-            }
             client.Close();
             Console.WriteLine($"[TCP] Клиент {playerId} отключён");
+            await HandleExitCommand(playerId);
         }
     }
     
@@ -201,9 +171,8 @@ public class TcpServer
     {
         var animUpdate = new AnimationStateUpdate { PlayerId = update.PlayerId, AnimationState = update.AnimationState }; 
         var animUpdates = new[] { animUpdate };
-        var json = JsonConvert.SerializeObject(animUpdates);
-        var data = Encoding.UTF8.GetBytes(json);
-        var lengthBytes = BitConverter.GetBytes(data.Length);
+        
+        ConvertDataToBytes(animUpdates, out var data, out var lengthBytes);
 
         foreach (var player in PlayerManager.GetAllPlayers())
         {
@@ -211,8 +180,7 @@ public class TcpServer
 
             try
             {
-                await player.TcpStream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
-                await player.TcpStream.WriteAsync(data, 0, data.Length);
+                await SendByTCPStream(data, lengthBytes, player.TcpStream);
             }
             catch { /* ... */ }
         }
@@ -236,23 +204,14 @@ public class TcpServer
         // ✅ Если нет игроков — не отправляем
         if (updates.Count == 0) return;
 
-        // ✅ Сериализуем весь массив
-        var json = JsonConvert.SerializeObject(updates);
-        var data = Encoding.UTF8.GetBytes(json);
-        var lengthBytes = BitConverter.GetBytes(data.Length);
-
-        await stream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
-        await stream.WriteAsync(data, 0, data.Length);
-
+        await SendDataByTCPStream(updates, stream);
         Console.WriteLine($"[TCP] ✅ Отправлено {updates.Count} состояний анимаций новому игроку {newPlayerId}");
     }
     
     public async Task BroadcastOrderUpdateToAll(OrderUpdate orderUpdate)
     {
         var updates = new[] { orderUpdate }; // ← массив из одного элемента!
-        var json = JsonConvert.SerializeObject(updates);
-        var data = Encoding.UTF8.GetBytes(json);
-        var lengthBytes = BitConverter.GetBytes(data.Length);
+        ConvertDataToBytes(updates, out var data, out var lengthBytes);
 
         foreach (var player in PlayerManager.GetAllPlayers())
         {
@@ -260,8 +219,7 @@ public class TcpServer
 
             try
             {
-                await player.TcpStream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
-                await player.TcpStream.WriteAsync(data, 0, data.Length);
+                await SendByTCPStream(data, lengthBytes, player.TcpStream);
             }
             catch (Exception ex)
             {
@@ -277,16 +235,47 @@ public class TcpServer
             .Select(o => new OrderUpdate { Order = o, Type = "UPDATE" })
             .ToArray();
 
-        var json = JsonConvert.SerializeObject(activeOrders);
-        var data = Encoding.UTF8.GetBytes(json);
-
-        var lengthBytes = BitConverter.GetBytes(data.Length);
-
-        await stream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
-        await stream.WriteAsync(data, 0, data.Length);
-
+        await SendDataByTCPStream(activeOrders, stream);
         Console.WriteLine($"[TCP] ✅ Отправлено {activeOrders.Length} заказов игроку {playerId} по TCP");
     }
+    
+    
+    private void ConvertDataToBytes(object value, out byte[] data, out byte[] lengthBytes)
+    {
+        var json = JsonConvert.SerializeObject(value);
+        data = Encoding.UTF8.GetBytes(json);
+        lengthBytes = BitConverter.GetBytes(data.Length);
+    }
+
+    private async Task SendByTCPStream( byte[] data,  byte[] lengthBytes, NetworkStream stream)
+    {
+        try
+        {
+            await stream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
+            await stream.WriteAsync(data, 0, data.Length);
+        }
+        catch
+        {
+            Console.WriteLine("[TCP] Ошибка отправки данных");
+            var player = PlayerManager.GetPlayerByTcpStream(stream);
+            if (player != null)
+            {
+                if (!string.IsNullOrEmpty(player.Id))
+                {
+                    SaveManager.SavePlayer(player);
+                    PlayerManager.RemovePlayer(player.Id);
+                    await HandleExitCommand(player.Id);
+                }
+            }
+        }
+    }
+    
+    private async Task SendDataByTCPStream(object value, NetworkStream stream)
+    {
+       ConvertDataToBytes(value, out var data, out var lengthBytes);
+       await SendByTCPStream(data, lengthBytes, stream);
+    }
+    
 
     private async Task BroadcastNewPlayerAsync(Player playerNew)
     {
@@ -304,9 +293,9 @@ public class TcpServer
             MoveZ = 0,
         };
         var updatesNewPlayer = new[] { newPlayer };
-        var json = JsonConvert.SerializeObject(updatesNewPlayer);
-        var data = Encoding.UTF8.GetBytes(json);
-        var lengthBytes = BitConverter.GetBytes(data.Length);
+        
+        ConvertDataToBytes(updatesNewPlayer, out var data, out var lengthBytes);
+       
         
         foreach (var player in PlayerManager.GetAllPlayers())
         {
@@ -317,8 +306,7 @@ public class TcpServer
 
             try
             {
-                await player.TcpStream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
-                await player.TcpStream.WriteAsync(data, 0, data.Length);
+                await SendByTCPStream(data, lengthBytes, player.TcpStream);
                 Console.WriteLine($"[TCP] ✅ Игрок {newPlayer.Username} ({playerNew.Id}) подключился — уведомляем игрока {player.Username} ({player.Id})");
             }
             catch (Exception ex)
@@ -357,14 +345,7 @@ public class TcpServer
             Console.WriteLine($"[TCP] Нет игроков для отправки новому игроку {playerNew.Id}");
             return;
         }
-        // Сериализуем массив
-        var json = JsonConvert.SerializeObject(currentPlayerUpdates);
-        var data = Encoding.UTF8.GetBytes(json);
-        var lengthBytes = BitConverter.GetBytes(data.Length);
-
-        // Отправляем длину + данные
-        await playerNew.TcpStream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
-        await playerNew.TcpStream.WriteAsync(data, 0, data.Length);
+        await SendDataByTCPStream(currentPlayerUpdates, playerNew.TcpStream);
 
         Console.WriteLine($"[TCP] ✅ Отправлено {currentPlayerUpdates.Count} игроков новому игроку {playerNew.Id} по TCP");
     }
@@ -441,16 +422,17 @@ public class TcpServer
         switch (commandUpdate.TypeCommand)
         {
             case "TAKE_ORDER":
-                await HandleTakeOrder(commandUpdate.OrderId, playerId);
+                await HandleTakeOrder(commandUpdate.Payload, playerId);
                 break;
             case "PICKUP_ORDER":
-                await HandlePickupOrder(commandUpdate.OrderId, playerId);
+                await HandlePickupOrder(commandUpdate.Payload, playerId);
                 break;
             case "DELIVER_ORDER":
-                await HandleDeliverOrder(commandUpdate.OrderId, playerId);
+                await HandleDeliverOrder(commandUpdate.Payload, playerId);
                 break;
             case "EXIT":
-                HandleExitCommand(playerId);
+                Console.WriteLine($"[TCP] EXIT Выход игрока {playerId}");
+                await HandleExitCommand(playerId);
                 break;
             default:
                 Console.WriteLine($"[TCP] Неизвестная команда: {commandUpdate.TypeCommand}");
@@ -459,9 +441,28 @@ public class TcpServer
         }
     }
     
-    private void HandleExitCommand(string playerId)
+    private async Task HandleExitCommand(string playerId)
     {
         PlayerManager.RemovePlayer(playerId);
+        
+        foreach (var player in PlayerManager.GetAllPlayers())
+        {
+            if (player.TcpStream == null || !player.TcpStream.CanWrite && playerId==player.Id) continue;
+
+            try
+            {
+                var command = new CommandUpdate()
+                {
+                    TypeCommand = "EXIT",
+                    Payload = playerId
+                };
+                await SendDataByTCPStream(command, player.TcpStream);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[TCP] Ошибка отправки выхода игрока игроку {player.Id}: {ex.Message}");
+            }
+        }
     }
 
     public void Stop() => _listener?.Stop();

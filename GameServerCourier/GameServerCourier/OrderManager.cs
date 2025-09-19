@@ -1,11 +1,39 @@
 using System.Collections.Concurrent;
 
-public class OrderManager
+public class OrderManager:IDisposable
 {
+    private readonly TcpServer _tcpServer;
+    private bool _running;
     private static readonly ConcurrentDictionary<string, Order> ActiveOrders = new();
     private static readonly ConcurrentDictionary<string, Order> PreviousStates = new();
     private static readonly Random Rnd = new();
 
+    public OrderManager(TcpServer tcpServer)
+    {
+        _tcpServer = tcpServer;
+        _running = true;
+    }
+    
+    public async Task OrderGeneratorLoop()
+    {
+        while (_running)
+        {
+            try
+            {
+                await Task.Delay(10000);
+                var newOrder = GenerateOrder();
+
+                var orderUpdate = new OrderUpdate { Order = newOrder, Type = "NEW" };
+                await _tcpServer.BroadcastOrderUpdateToAll(orderUpdate);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+    
+    
     // Генерируем случайный заказ
     public static Order GenerateOrder()
     {
@@ -73,6 +101,11 @@ public class OrderManager
         {
             order.IsCompleted = true;
         }
+    }
+
+    public void Dispose()
+    {
+        _running = false;
     }
 }
 

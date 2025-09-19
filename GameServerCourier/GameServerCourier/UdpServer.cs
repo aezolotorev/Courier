@@ -18,7 +18,6 @@ public class UdpServer
     {
         _udp = new UdpClient(port);
         Console.WriteLine($"[UDP] Сервер запущен на порту {port}");
-
         
 
         while (_running)
@@ -33,7 +32,7 @@ public class UdpServer
                     var playerUpdate = JsonConvert.DeserializeObject<PlayerPositionUpdate>(json);
                     if (playerUpdate != null)
                     {
-                        HandlePlayerUpdate(playerUpdate, result.RemoteEndPoint);
+                        await HandlePlayerUpdate(playerUpdate, result.RemoteEndPoint);
                         continue;
                     }
                 }
@@ -45,12 +44,12 @@ public class UdpServer
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[UDP] Ошибка: {ex.Message}");
+                Console.WriteLine($"[UDP] Ошибка1: {ex.Message}");
             }
         }
     }
 
-    private void HandlePlayerUpdate(PlayerPositionUpdate update, IPEndPoint remoteEP)
+    private async Task HandlePlayerUpdate(PlayerPositionUpdate update, IPEndPoint remoteEP)
     {
         var player = PlayerManager.GetPlayer(update.PlayerId);
         if (player == null) return;
@@ -60,10 +59,8 @@ public class UdpServer
         player.Y = update.Y;
         player.Z = update.Z;
         player.Yaw = update.Yaw;
-        
-        
 
-        BroadcastPlayerUpdate(update, update.PlayerId);
+        await BroadcastPlayerUpdate(update, update.PlayerId);
     }
 
     private async Task BroadcastPlayerUpdate(PlayerPositionUpdate update, string senderId)
@@ -78,12 +75,7 @@ public class UdpServer
             await SendToEndpoint(data, player.UdpEndpoint);
         }
     }
-
-    private void HandleOrderUpdate(OrderUpdate update)
-    {
-        // Обработка заказов — если нужно
-    }
-
+   
     public async Task SendToEndpoint(byte[] data, IPEndPoint endpoint)
     {
         try
@@ -92,22 +84,7 @@ public class UdpServer
         }
         catch { /* Игнорируем ошибки */ }
     }
-
-    /*public async Task BroadcastOrderUpdate(OrderUpdate orderUpdate)
-    {
-        var json = JsonConvert.SerializeObject(orderUpdate);
-        var data = Encoding.UTF8.GetBytes(json);
-
-        foreach (var player in PlayerManager.GetAllPlayers())
-        {
-            if (player.UdpEndpoint != null)
-            {
-                await SendToEndpoint(data, player.UdpEndpoint);
-            }
-        }
-    }*/
-
-    
+   
 
     public void Stop()
     {

@@ -34,5 +34,5 @@ public class LoginResponse
 public class CommandUpdate
 {
     public string TypeCommand { get; set; } // "TAKE_ORDER", "PICKUP_ORDER", "DELIVER_ORDER"
-    public string OrderId { get; set; }
+    public string Payload { get; set; }
 }

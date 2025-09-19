@@ -413,8 +413,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f82572d75056c9d43974bdf387052d23, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  ServerIP: 127.0.0.1
+  TCPServerIP: 127.0.0.1
   TcpPort: 7777
+  UPDServerIP: 127.0.0.1
   UdpPort: 7778
   Username: Courier
   _cameraManager: {fileID: 228729960}
@@ -1030,7 +1031,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: New Text
+  m_Text: 
 --- !u!222 &521174383
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -2260,7 +2261,7 @@ GameObject:
   - component: {fileID: 2057682859}
   - component: {fileID: 2057682858}
   m_Layer: 5
-  m_Name: Image
+  m_Name: PhoneInfoBanner
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

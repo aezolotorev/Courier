@@ -3,16 +3,15 @@ using UnityEngine;
 
 public class TcpMessageHandler
 {
-    private NetworkManager _networkManager;
     private List<ITcpMessageHandler> _handlers;
     public TcpMessageHandler(NetworkManager networkManager)
     {
-        _networkManager = networkManager;
         _handlers = new List<ITcpMessageHandler>
         {
             new NewPlayerMessageHandler(networkManager),
             new OrderMessageHandler(networkManager),
             new RemoteAnimationStatHandler(networkManager),
+            new ExitPlayerMessageHandler(networkManager)
         };
     }
 

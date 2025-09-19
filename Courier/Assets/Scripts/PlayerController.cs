@@ -163,28 +163,17 @@ public class PlayerController : MonoBehaviour
     private void UpdateLocalAnimation()
     {
         float targetSpeed = 0f;
+        
         if (_moveInput.magnitude > 0.1f)
         {
-            targetSpeed = _isSprinting ? 2f : 1f;
+            targetSpeed = _isSprinting ? 2f : 1f;            
         }
-
-        // ✅ SmoothDamp — плавное замедление/ускорение
+        
         _currentSpeed = Mathf.SmoothDamp(_currentSpeed, targetSpeed, ref _speedVelocity, 0.1f);
 
         _characterAnimationController.SetMovementSpeed(_currentSpeed);
     }
-    
-    /*private void UpdateLocalAnimation()
-    {
-        float speedValue = 0f;
-
-        if (_moveInput.magnitude > 0.1f)
-        {
-            speedValue = _isSprinting ? 2f : 1f;
-        }
-
-        _characterAnimationController.SetMovementSpeed(speedValue);
-    }*/
+   
 
     private void HandleAnimationState()
     {
