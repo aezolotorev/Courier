@@ -14,11 +14,9 @@ public class NewPlayerMessageHandler : ITcpMessageHandler
 
     public void Handle(string json)
     {
-        var updates = JsonConvert.DeserializeObject<NewPlayerUpdate[]>(json);
-        foreach (var update in updates)
-        {
-            HandleNewPlayer(update);
-        }
+        var update = JsonConvert.DeserializeObject<NewPlayerUpdate>(json);
+        HandleNewPlayer(update);
+        
     }
     private void HandleNewPlayer(NewPlayerUpdate newPlayer)
     {

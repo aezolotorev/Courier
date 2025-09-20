@@ -122,14 +122,9 @@ public class TcpServer
                     // Обрабатываем AnimationStateUpdate
                     if (json.Contains("\"AnimationState\""))
                     {
-                        var updates = JsonConvert.DeserializeObject<AnimationStateUpdate[]>(json);
-                        foreach (var animUpdate in updates)
-                        {
-                            if (animUpdate.PlayerId == playerId)
-                            {
-                                HandleAnimationState(playerId, animUpdate.AnimationState);
-                            }
-                        }
+                        var updates = JsonConvert.DeserializeObject<AnimationStateUpdate>(json);
+                        
+                        HandleAnimationState(playerId, updates.AnimationState);
                         continue;
                     }
 
@@ -170,9 +165,8 @@ public class TcpServer
     private async Task BroadcastAnimationState(AnimationStateUpdate update)
     {
         var animUpdate = new AnimationStateUpdate { PlayerId = update.PlayerId, AnimationState = update.AnimationState }; 
-        var animUpdates = new[] { animUpdate };
         
-        ConvertDataToBytes(animUpdates, out var data, out var lengthBytes);
+        ConvertDataToBytes(animUpdate, out var data, out var lengthBytes);
 
         foreach (var player in PlayerManager.GetAllPlayers())
         {
@@ -188,30 +182,23 @@ public class TcpServer
     
     private async Task SendCurrentAnimationStatesToPlayer(string newPlayerId, NetworkStream stream)
     {
-        var updates = new List<AnimationStateUpdate>();
-
         foreach (var player in PlayerManager.GetAllPlayers())
         {
             if (player.Id == newPlayerId) continue;
 
-            updates.Add(new AnimationStateUpdate
+            var update = new AnimationStateUpdate
             {
                 PlayerId = player.Id,
                 AnimationState = player.AnimationState
-            });
+            };
+            
+            await SendDataByTCPStream(update, stream);
         }
-
-        // ✅ Если нет игроков — не отправляем
-        if (updates.Count == 0) return;
-
-        await SendDataByTCPStream(updates, stream);
-        Console.WriteLine($"[TCP] ✅ Отправлено {updates.Count} состояний анимаций новому игроку {newPlayerId}");
     }
     
     public async Task BroadcastOrderUpdateToAll(OrderUpdate orderUpdate)
     {
-        var updates = new[] { orderUpdate }; // ← массив из одного элемента!
-        ConvertDataToBytes(updates, out var data, out var lengthBytes);
+        ConvertDataToBytes(orderUpdate, out var data, out var lengthBytes);
 
         foreach (var player in PlayerManager.GetAllPlayers())
         {
@@ -235,7 +222,11 @@ public class TcpServer
             .Select(o => new OrderUpdate { Order = o, Type = "UPDATE" })
             .ToArray();
 
-        await SendDataByTCPStream(activeOrders, stream);
+        foreach (var activeOrder in activeOrders)
+        {
+            await SendDataByTCPStream(activeOrder, stream);
+        }
+     
         Console.WriteLine($"[TCP] ✅ Отправлено {activeOrders.Length} заказов игроку {playerId} по TCP");
     }
     
@@ -270,6 +261,8 @@ public class TcpServer
         }
     }
     
+    
+    
     private async Task SendDataByTCPStream(object value, NetworkStream stream)
     {
        ConvertDataToBytes(value, out var data, out var lengthBytes);
@@ -292,9 +285,9 @@ public class TcpServer
             MoveX = 0,
             MoveZ = 0,
         };
-        var updatesNewPlayer = new[] { newPlayer };
+      
         
-        ConvertDataToBytes(updatesNewPlayer, out var data, out var lengthBytes);
+        ConvertDataToBytes(newPlayer, out var data, out var lengthBytes);
        
         
         foreach (var player in PlayerManager.GetAllPlayers())
@@ -319,7 +312,6 @@ public class TcpServer
 
     private async Task SendAllPlayersToNewPlayer(Player playerNew)
     {
-        var currentPlayerUpdates = new List<NewPlayerUpdate>();
         var allPlayers = PlayerManager.GetAllPlayers();
 
         foreach (var player in allPlayers)
@@ -338,16 +330,8 @@ public class TcpServer
                 TypeCharacter = player.TypeCharacter // ← отправляем один раз!
             };
 
-            currentPlayerUpdates.Add(playerUpdate);
+            await SendDataByTCPStream(playerUpdate, playerNew.TcpStream);
         }
-        if (currentPlayerUpdates.Count == 0)
-        {
-            Console.WriteLine($"[TCP] Нет игроков для отправки новому игроку {playerNew.Id}");
-            return;
-        }
-        await SendDataByTCPStream(currentPlayerUpdates, playerNew.TcpStream);
-
-        Console.WriteLine($"[TCP] ✅ Отправлено {currentPlayerUpdates.Count} игроков новому игроку {playerNew.Id} по TCP");
     }
     
     

@@ -49,7 +49,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _characterTypeController: {fileID: 8785034909483380960}
-  characterAnimationCointroller: {fileID: 4251033715332618052}
+  characterAnimationController: {fileID: 4251033715332618052}
 --- !u!136 &7804477080382530725
 CapsuleCollider:
   m_ObjectHideFlags: 0

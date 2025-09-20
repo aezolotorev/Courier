@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("GameServerCourier")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+5ae3c8252307f19eda3747c0b801b58271201c22")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+3cc581315365efdb62e661fae5bcbd97cc42c8f4")]
 [assembly: System.Reflection.AssemblyProductAttribute("GameServerCourier")]
 [assembly: System.Reflection.AssemblyTitleAttribute("GameServerCourier")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

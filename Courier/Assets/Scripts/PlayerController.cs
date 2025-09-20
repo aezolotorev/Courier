@@ -26,7 +26,7 @@ public class PlayerController : MonoBehaviour
     // Input
     private InputSystem_Actions _controls;
     private Vector2 _moveInput;
-
+    private bool _isCanMove = true;
     // State
     private float _currentStamina;
     private bool _isSprinting;
@@ -54,6 +54,14 @@ public class PlayerController : MonoBehaviour
             }
         }
         
+        
+        
+        _currentStamina = maxStamina;
+        InitSubscribs();
+    }
+
+    private void InitSubscribs()
+    {
         _controls = InputManager.Instance?.Controls;
         if (_controls != null)
         {
@@ -69,21 +77,10 @@ public class PlayerController : MonoBehaviour
 
             _controls.Enable();
         }
-        
-        _currentStamina = maxStamina;
+        InputManager.Instance.OnOpenPhone += OnOpenPhone;
     }
-
-    public void SetTrasformFormCameraController(GameObject followObject)
-    {
-        _cameraController.followTransform = followObject;
-    }
-
-    private void OnEnable()
-    {
-        _controls?.Enable();
-    }
-
-    private void OnDisable()
+    
+    private void DeInitSubscribs()
     {
         if (_controls != null)
         {
@@ -97,6 +94,37 @@ public class PlayerController : MonoBehaviour
             _controls.Player.DeliverOrder.performed -= ctx => TryDeliverOrder();
             _controls.Player.PickUpOrder.performed -= ctx => TryPickupOrder();
         }
+        InputManager.Instance.OnOpenPhone -= OnOpenPhone;
+    }
+
+    private void OnEnable()
+    {
+        _controls?.Enable();
+    }
+
+    private void OnDisable()
+    {
+        DeInitSubscribs();
+    }
+
+    private void OnOpenPhone(bool isOpen)
+    {
+        _isCanMove = !isOpen;
+        
+        if (isOpen)
+        {
+            _characterAnimationController.StartLookPhone();
+            _moveInput = Vector2.zero;
+        }
+        else 
+            _characterAnimationController.StopLookPhone();
+        
+        _cameraController.enabled = !isOpen;
+    }
+
+    public void SetTrasformFormCameraController(GameObject followObject)
+    {
+        _cameraController.followTransform = followObject;
     }
 
     public void SetCharacterType(int typeCharacter)
@@ -131,7 +159,7 @@ public class PlayerController : MonoBehaviour
 
     private void HandleMovement()
     {
-        if (_mainCamera == null) return;
+        if (_mainCamera == null||!_isCanMove) return;
        
         Vector3 forward = _mainCamera.transform.forward;
         Vector3 right = _mainCamera.transform.right;
@@ -164,6 +192,12 @@ public class PlayerController : MonoBehaviour
     {
         float targetSpeed = 0f;
         
+        if (!_isCanMove)
+        {
+            _characterAnimationController.SetMovementSpeed(targetSpeed);
+            return;
+        }
+        
         if (_moveInput.magnitude > 0.1f)
         {
             targetSpeed = _isSprinting ? 2f : 1f;            
@@ -177,6 +211,8 @@ public class PlayerController : MonoBehaviour
 
     private void HandleAnimationState()
     {
+        if(!_isCanMove) return;
+        
         float speed = _moveInput.magnitude;
         string animState;
 

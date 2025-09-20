@@ -8,8 +8,8 @@ public class RemotePlayer : MonoBehaviour
     public int typeCharacter {get; set; }
     
     [SerializeField] private CharacterTypeController _characterTypeController;
-    [SerializeField] private RemoteCharacterAnimationController characterAnimationCointroller;
-    public RemoteCharacterAnimationController RemoteCharacterAnimationCointroller => characterAnimationCointroller;
+    [SerializeField] private RemoteCharacterAnimationController characterAnimationController;
+    public RemoteCharacterAnimationController RemoteCharacterAnimationController => characterAnimationController;
     
     
     private Vector3 _targetPosition;
@@ -46,6 +46,5 @@ public class RemotePlayer : MonoBehaviour
     {
         _targetPosition = new Vector3(x, y, z);
         _targetRotationY = yaw;
-        //characterAnimationCointroller.SetMoveAnimation(MoveX, MoveZ); ;
     }
 }

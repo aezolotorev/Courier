@@ -57,7 +57,7 @@ public class UIManager : MonoBehaviour
     private void Start()
     {
         _controls = InputManager.Instance.Controls;
-        _controls.Player.OpenPhone.performed += ctx => TogglePhone();
+        InputManager.Instance.OnOpenPhone += TogglePhone;
         myOrdersButton.onClick.AddListener(() => { CurrentList = TypeList.My; UpdateCurrentList(); });
         freeOrdersButton.onClick.AddListener(() => { CurrentList = TypeList.Free; UpdateCurrentList(); });
         allOrdersButton.onClick.AddListener(() => { CurrentList = TypeList.All; UpdateCurrentList(); });
@@ -69,10 +69,14 @@ public class UIManager : MonoBehaviour
 
     private void OnEnable() => _controls?.Enable();
 
-    private void OnDisable() => _controls?.Disable();
+    private void OnDisable()
+    {
+        _controls?.Disable();
+    }
 
     private void OnDestroy()
     {
+        InputManager.Instance.OnOpenPhone -= TogglePhone;
         foreach (var item in _ordersItems)
         {
             if(item.Value.gameObject == null) continue;
@@ -118,11 +122,11 @@ public class UIManager : MonoBehaviour
     /// <summary>
     /// Переключает видимость панели телефона
     /// </summary>
-    private void TogglePhone()
+    private void TogglePhone(bool openPhone)
     {
         if (phonePanel != null)
         {
-            isOpen = !isOpen;
+            isOpen = openPhone;
             phonePanel.SetActive(isOpen);
             newOrdersCount = 0;
             UpdateNotificationBadge();

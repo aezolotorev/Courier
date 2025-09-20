@@ -7,8 +7,10 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-// ← добавь
+using System.Threading.Channels;
+
 using UnityEngine;
+
 
 public class NetworkManager : MonoBehaviour
 {
@@ -37,6 +39,8 @@ public class NetworkManager : MonoBehaviour
     private readonly Dictionary<string, RemotePlayer> _remotePlayers = new();
     public Dictionary<string, RemotePlayer> RemotePlayers => _remotePlayers;
     private bool _isInitialized = false;
+    private readonly System.Threading.Channels.Channel<(byte[], byte[])> _sendQueue = System.Threading.Channels.Channel.CreateUnbounded<(byte[], byte[])>();
+    private UniTask _sendLoopTask;
     [SerializeField] private CameraManager _cameraManager;
     
     private void Awake()
@@ -69,7 +73,7 @@ public class NetworkManager : MonoBehaviour
             _tcpClient = new TcpClient();
             await _tcpClient.ConnectAsync(TCPServerIP, TcpPort);
             _tcpStream = _tcpClient.GetStream();
-
+            _sendLoopTask = SendLoop(_tcpStream);
             
             string loginMessage = $"LOGIN:{Username}\n";
             byte[] loginBytes = Encoding.UTF8.GetBytes(loginMessage);
@@ -92,7 +96,7 @@ public class NetworkManager : MonoBehaviour
                 await UniTask.Delay(100); // Пауза 100 мс
 
                 // ✅ Читаем заказы
-                await ReadInitialOrders();
+                //await ReadInitialOrders();
 
                 // ✅ Запускаем фоновое прослушивание TCP
                 _ = ListenTcpAsync(_cancellationTokenSource.Token);
@@ -106,7 +110,6 @@ public class NetworkManager : MonoBehaviour
                 var player = SpawnPlayer(typeCharacter);
                 _cameraManager.SetTrackingTarget(player.CameraLook);
                 player.SetTrasformFormCameraController(_cameraManager.StickToObject.gameObject);
-            
         }
         catch (Exception ex)
         {
@@ -129,100 +132,7 @@ public class NetworkManager : MonoBehaviour
             return Encoding.UTF8.GetString(ms.ToArray());
         }
     }
-
-    // ======================
-    // Чтение начальных заказов (с защитой и логами)
-    // ======================
-
-    private async UniTask ReadInitialOrders()
-    {
-        try
-        {
-            // ✅ Ждём, пока данные не появятся (максимум 1 сек)
-            int waitTimeMs = 0;
-            while (_tcpClient.Available == 0 && waitTimeMs < 1000)
-            {
-                await UniTask.Delay(10);
-                waitTimeMs += 10;
-            }
-
-            if (_tcpClient.Available == 0)
-            {
-                Debug.LogWarning("[TCP] Сервер не отправил данные заказов в течение 1 секунды. Пропускаем.");
-                return;
-            }
-
-            // ✅ Читаем 4 байта длины
-            var lengthBytes = new byte[4];
-            int totalRead = 0;
-            while (totalRead < 4 && _tcpClient?.Connected == true)
-            {
-                int read = await _tcpStream.ReadAsync(lengthBytes, totalRead, 4 - totalRead);
-                if (read == 0) break;
-                totalRead += read;
-            }
-
-            if (totalRead != 4)
-            {
-                Debug.LogError("[TCP] Не удалось прочитать 4 байта длины заказов");
-                return;
-            }
-
-            int dataLength = BitConverter.ToInt32(lengthBytes, 0);
-
-            // 🛡️ Защита от некорректной длины
-            if (dataLength <= 0 || dataLength > 1_000_000) // 1 МБ максимум
-            {
-                string hex = BitConverter.ToString(lengthBytes).Replace("-", " ");
-                Debug.LogError($"[TCP] ОШИБКА: Получена некорректная длина данных ({dataLength} байт). Hex: {hex}");
-                return;
-            }
-
-            Debug.Log($"[TCP] Ожидаем {dataLength} байт данных заказов");
-
-            // ✅ Читаем данные
-            var dataBuffer = new byte[dataLength];
-            totalRead = 0;
-            while (totalRead < dataLength && _tcpClient?.Connected == true)
-            {
-                int read = await _tcpStream.ReadAsync(dataBuffer, totalRead, dataLength - totalRead);
-                if (read == 0) break;
-                totalRead += read;
-            }
-
-            if (totalRead != dataLength)
-            {
-                Debug.LogError($"[TCP] Прочитано только {totalRead} из {dataLength} байт");
-                return;
-            }
-
-            string json = Encoding.UTF8.GetString(dataBuffer);
-            Debug.Log($"[TCP] Получен JSON заказов (длина: {json.Length}): {json}");
-
-            var orderUpdates = JsonConvert.DeserializeObject<OrderUpdate[]>(json);
-            if (orderUpdates == null)
-            {
-                Debug.LogError("[TCP] Десериализация заказов вернула NULL");
-                return;
-            }
-
-            Debug.Log($"[TCP] ✅ Успешно десериализовано {orderUpdates.Length} заказов");
-
-            foreach (var update in orderUpdates)
-            {
-                if (update?.Order != null)
-                {
-                    Debug.Log($"[TCP] Заказ: {update.Order.Description} (ID: {update.Order.Id}, Награда: {update.Order.Reward})");
-                    UIManager.Instance?.HandleOrderUpdate(update);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Debug.LogError($"[TCP] Ошибка при чтении начальных заказов: {ex.Message}");
-        }
-    }
-
+    
     // ======================
     // TCP Listener (фоновый)
     // ======================
@@ -392,10 +302,8 @@ public class NetworkManager : MonoBehaviour
             PlayerId = PlayerId,
             AnimationState = animState
         };
-
-        var updates = new[] { update };
         
-        await SendDataByTCPStream(updates, _tcpStream);
+        await SendDataByTCPStream(update, _tcpStream);
     }
     
     private void ConvertDataToBytes(object value, out byte[] data, out byte[] lengthBytes)
@@ -405,7 +313,32 @@ public class NetworkManager : MonoBehaviour
         lengthBytes = BitConverter.GetBytes(data.Length);
     }
 
-    private async UniTask SendByTCPStream( byte[] data,  byte[] lengthBytes, NetworkStream stream)
+
+    private async UniTask SendLoop(NetworkStream stream)
+    {
+        await foreach (var (data, lengthBytes) in _sendQueue.Reader.ReadAllAsync())
+        {
+            try
+            {
+                await stream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
+                await stream.WriteAsync(data, 0, data.Length);
+            }
+            catch
+            {
+                Console.WriteLine("[TCP] Ошибка отправки данных");
+                break; // или продолжить, в зависимости от логики
+            }
+        }
+    }
+
+
+    private async UniTask SendByTCPStream(byte[] data, byte[] lengthBytes, NetworkStream stream)
+    {
+        await _sendQueue.Writer.WriteAsync((data, lengthBytes));
+    }
+    
+
+    /*private async UniTask SendByTCPStream( byte[] data,  byte[] lengthBytes, NetworkStream stream)
     {
         try
         {
@@ -416,7 +349,7 @@ public class NetworkManager : MonoBehaviour
         {
             Console.WriteLine("[TCP] Ошибка отправки данных");
         }
-    }
+    }*/
     
     private async UniTask SendDataByTCPStream(object value, NetworkStream stream)
     {
@@ -432,12 +365,13 @@ public class NetworkManager : MonoBehaviour
         var command = new CommandUpdate
         {
             TypeCommand = "EXIT",
+            Payload = PlayerId
         };
 
         await SendDataByTCPStream(command, _tcpStream);
         
         Debug.Log("[TCP] EXIT сообщение отправлено");
-        await UniTask.Delay(100);
+        await UniTask.Delay(500);
         if (_cancellationTokenSource != null && !_cancellationTokenSource.IsCancellationRequested)
         {
             _cancellationTokenSource.Cancel();
@@ -449,6 +383,27 @@ public class NetworkManager : MonoBehaviour
         PlayerId = "";
     }
 
-    private void OnApplicationQuit() => DisconnectFromServer();
-    private void OnDestroy() => DisconnectFromServer();
+    private void OnApplicationQuit()
+    {
+        if (_cancellationTokenSource != null && !_cancellationTokenSource.IsCancellationRequested)
+        {
+            _cancellationTokenSource.Cancel();
+        }
+        
+        Debug.Log("[TCP] Отправлена команда EXIT");
+        _tcpClient?.Close();
+        _udpClient?.Close();
+    }
+        
+    private void OnDestroy()
+    {
+        if (_cancellationTokenSource != null && !_cancellationTokenSource.IsCancellationRequested)
+        {
+            _cancellationTokenSource.Cancel();
+        }
+        
+        Debug.Log("[TCP] Отправлена команда EXIT");
+        _tcpClient?.Close();
+        _udpClient?.Close();
+    }
 }

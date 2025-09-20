@@ -2,6 +2,7 @@ using UnityEngine;
 
 public class RemoteCharacterAnimationController : MonoBehaviour
 {
+    private static readonly int Speed = Animator.StringToHash("Speed");
     [SerializeField] private Animator _animator;
     private string _currentAnimState = "";
     
@@ -13,6 +14,13 @@ public class RemoteCharacterAnimationController : MonoBehaviour
             _animator.CrossFadeInFixedTime(animState, 0.25f);
         }
     }
+    
+    public void SetMovementSpeed(float speed)
+    {
+        _animator.SetFloat(Speed, speed);
+    }
+    
+    
   
     public void TriggerAnimation(string triggerName)
     {

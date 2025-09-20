@@ -13,10 +13,7 @@ public class OrderMessageHandler : ITcpMessageHandler
 
     public void Handle(string json)
     {
-        var updates = JsonConvert.DeserializeObject<OrderUpdate[]>(json);
-        foreach (var update in updates)
-        {
-            UIManager.Instance.HandleOrderUpdate(update);
-        }
+        var update = JsonConvert.DeserializeObject<OrderUpdate>(json);
+        UIManager.Instance.HandleOrderUpdate(update);
     }
 }
