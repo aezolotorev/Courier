@@ -3,27 +3,17 @@ using UnityEngine;
 public class RemoteCharacterAnimationController : MonoBehaviour
 {
     private static readonly int Speed = Animator.StringToHash("Speed");
+    private static readonly int IsLookingPhone = Animator.StringToHash("IsLookingPhone");
+
     [SerializeField] private Animator _animator;
-    private string _currentAnimState = "";
-    
-    public void SetAnimationState(string animState)
-    {
-        if (animState != _currentAnimState)
-        {
-            _currentAnimState = animState;
-            _animator.CrossFadeInFixedTime(animState, 0.25f);
-        }
-    }
-    
+
     public void SetMovementSpeed(float speed)
     {
         _animator.SetFloat(Speed, speed);
     }
-    
-    
-  
-    public void TriggerAnimation(string triggerName)
+
+    public void SetLookingPhone(bool value)
     {
-        _animator.SetTrigger(triggerName);
+        _animator.SetBool(IsLookingPhone, value);
     }
 }

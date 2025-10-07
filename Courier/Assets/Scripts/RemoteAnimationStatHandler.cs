@@ -1,26 +1,25 @@
 using Newtonsoft.Json;
 using UnityEngine;
 
-public class RemoteAnimationStatHandler : ITcpMessageHandler
+public class RemoteStateHandler : ITcpMessageHandler
 {
     private NetworkManager _networkManager;
     
-    public RemoteAnimationStatHandler(NetworkManager networkManager)
+    public RemoteStateHandler(NetworkManager networkManager)
     {
         _networkManager = networkManager;
     }
-    public bool CanHandle(string json) => json.Contains("\"AnimationState\""); 
+    public bool CanHandle(string json) => json.Contains("\"MessageType\":\"PlayerStateUpdate\"");
     public void Handle(string json)
     {
-        var update = JsonConvert.DeserializeObject<AnimationStateUpdate>(json);
+        var update = JsonConvert.DeserializeObject<PlayerStateUpdate>(json);
         HandleAnimationState(update);
     }
-    private void HandleAnimationState(AnimationStateUpdate update)
+    private void HandleAnimationState(PlayerStateUpdate update)
     {   
         if (_networkManager.RemotePlayers.ContainsKey(update.PlayerId))
         {
-            Debug.Log($"[TCP] Обновление состояния анимации для игрока {update.PlayerId}: {update.AnimationState})");
-            _networkManager.RemotePlayers[update.PlayerId].RemoteCharacterAnimationController.SetAnimationState(update.AnimationState);
+            _networkManager.RemotePlayers[update.PlayerId].UpdateState((PlayerStateType)update.PlayerState);
         }
     }
 }

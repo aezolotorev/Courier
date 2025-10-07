@@ -49,7 +49,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _characterTypeController: {fileID: 8785034909483380960}
-  characterAnimationController: {fileID: 4251033715332618052}
+  _animationController: {fileID: 4251033715332618052}
+  _lerpSpeed: 10
 --- !u!136 &7804477080382530725
 CapsuleCollider:
   m_ObjectHideFlags: 0
@@ -125,7 +126,7 @@ PrefabInstance:
     - target: {fileID: 1348909487753784814, guid: b4934cb560747264d9ceee7740fd4597, type: 3}
       propertyPath: m_Controller
       value: 
-      objectReference: {fileID: 9100000, guid: 89d16d319cf95184d9488322a1392388, type: 2}
+      objectReference: {fileID: 9100000, guid: db4cca938190e544d97c8e2199d7e432, type: 2}
     - target: {fileID: 1433198863891424508, guid: b4934cb560747264d9ceee7740fd4597, type: 3}
       propertyPath: m_LocalPosition.x
       value: 0

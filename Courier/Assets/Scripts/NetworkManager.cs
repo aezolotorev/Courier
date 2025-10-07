@@ -91,17 +91,11 @@ public class NetworkManager : MonoBehaviour
             
             PlayerId = loginResponse.PlayerId;
             int typeCharacter = loginResponse.TypeCharacter;
-
-                // ✅ ДАЁМ СЕРВЕРУ ВРЕМЯ ОТПРАВИТЬ ЗАКАЗЫ
-                await UniTask.Delay(100); // Пауза 100 мс
-
-                // ✅ Читаем заказы
-                //await ReadInitialOrders();
-
-                // ✅ Запускаем фоновое прослушивание TCP
+               
+                await UniTask.Delay(100); 
+               
                 _ = ListenTcpAsync(_cancellationTokenSource.Token);
-
-                // ✅ Запускаем UDP
+                
                 _udpClient = new UdpClient(0);
                 _udpServerEP = new IPEndPoint(IPAddress.Parse(UPDServerIP), UdpPort);
                 _ = ListenUdpAsync(_cancellationTokenSource.Token);
@@ -116,26 +110,6 @@ public class NetworkManager : MonoBehaviour
             Debug.LogError("Ошибка подключения: " + ex.Message);
         }
     }
-    
-    private async UniTask<string> ReadLineAsync(NetworkStream stream, CancellationToken token = default)
-    {
-        using (var ms = new MemoryStream())
-        {
-            byte[] buffer = new byte[1];
-            while (await stream.ReadAsync(buffer, 0, 1, token) > 0)
-            {
-                if (buffer[0] == '\n')
-                    break;
-                if (buffer[0] != '\r') // игнорируем \r
-                    ms.Write(buffer, 0, 1);
-            }
-            return Encoding.UTF8.GetString(ms.ToArray());
-        }
-    }
-    
-    // ======================
-    // TCP Listener (фоновый)
-    // ======================
 
     private async UniTask ListenTcpAsync(CancellationToken token)
     {
@@ -232,7 +206,6 @@ public class NetworkManager : MonoBehaviour
         await _udpClient.SendAsync(data, data.Length, _udpServerEP);
     }
 
-
     private PlayerController SpawnPlayer(int typeCharacter)
     {
         var playerPrefab = Resources.Load<PlayerController>("Player");
@@ -293,16 +266,9 @@ public class NetworkManager : MonoBehaviour
         Debug.Log($"[TCP] Отправлена команда DELIVER_ORDER для заказа {orderId}");
     }
     
-    public async void SendAnimationState(string animState)
+    public async void SendStateUpdate(PlayerStateUpdate update)
     {
         if (string.IsNullOrEmpty(PlayerId) || _tcpStream == null) return;
-
-        var update = new AnimationStateUpdate
-        {
-            PlayerId = PlayerId,
-            AnimationState = animState
-        };
-        
         await SendDataByTCPStream(update, _tcpStream);
     }
     

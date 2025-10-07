@@ -1,9 +1,451 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 public class PlayerController : MonoBehaviour
 {
-    [Header("=== References ===")]
+    [SerializeField] private Animator _animator;
+    [SerializeField] private CameraController _cameraController;
+    [SerializeField] private CharacterTypeController _characterTypeController;
+    [SerializeField] private Transform cameraLook;
+    
+    public Transform CameraLook => cameraLook;
+    
+    private InputHandler _inputHandler;
+    private MovementController _movementController;
+    private AnimationController _animationController;
+    private StaminaSystem _staminaSystem;
+    private StateSyncSystem _stateSyncSystem;
+    private StateController _stateController;
+
+    private void Awake()
+    {
+        _inputHandler = new InputHandler();
+        _movementController = new MovementController();
+        _animationController = new AnimationController();
+        _staminaSystem = new StaminaSystem();
+        _stateController = new StateController();
+        _stateSyncSystem = new StateSyncSystem();
+    }
+
+
+    private void Start()
+    {
+        _movementController.Initialize(transform, Camera.main.transform);
+        _animationController.Initialize(_animator); 
+        _staminaSystem.Initialize();
+        _inputHandler.Initialize();
+        _stateController.Initialize(this);
+        _stateController.ChangeState<IdleState>();
+        
+        _inputHandler.OnPhoneToggle += _stateController.OnPhoneToggle;
+    }
+
+    private void Update()
+    {
+        _stateController.Update();
+        _stateSyncSystem.SendIfChanged(this);
+        _animationController.Update();
+    }
+
+    private void OnDestroy()
+    {
+        _inputHandler.OnPhoneToggle -= _stateController.OnPhoneToggle;
+    }
+    
+    public void SetTrasformFormCameraController(GameObject followObject)
+    {
+        _cameraController.followTransform = followObject;
+    }
+
+    public void SetCharacterType(int typeCharacter)
+    {
+        _characterTypeController.SetCharacterType(typeCharacter);
+    }
+
+
+    // Методы для доступа к системам
+    public InputHandler GetInputHandler() => _inputHandler;
+    public StaminaSystem GetStaminaSystem() => _staminaSystem;
+    public AnimationController GetAnimationController() => _animationController;
+    public StateController GetStateController() => _stateController;
+    public MovementController GetMovementController() => _movementController;
+    public StateSyncSystem GetStateSyncSystem() => _stateSyncSystem;
+}
+
+public class InputHandler 
+{
+    public event Action<bool> OnPhoneToggle;
+    private InputSystem_Actions _controls;
+    private Vector2 _moveInput;
+    private bool _sprintPressed;
+    
+    public void Initialize()
+    {
+        _controls = InputManager.Instance?.Controls;
+        if (_controls != null)
+        {
+            _controls.Player.Move.performed += ctx => _moveInput = ctx.ReadValue<Vector2>();
+            _controls.Player.Move.canceled += ctx => _moveInput = Vector2.zero;
+            _controls.Player.Sprint.performed += ctx => _sprintPressed = true;
+            _controls.Player.Sprint.canceled += ctx => _sprintPressed = false;
+            _controls.Enable();
+        }
+        InputManager.Instance.OnOpenPhone += PhoneToggle;
+    }
+
+    public Vector2 GetMoveInput() => _moveInput;
+    public bool IsSprintPressed() => _sprintPressed;
+
+    private void PhoneToggle(bool isOpen)
+    {
+        OnPhoneToggle?.Invoke(isOpen);
+    }
+}
+
+public class MovementController 
+{
+    [Header("Movement Settings")]
+    public float moveSpeed = 5f;
+    public float sprintSpeedMultiplier = 2f;
+    public float rotationLerp = 25f;
+
+    private Transform _transform;
+    private Transform _camera;
+
+    public void Initialize(Transform transformPlayer, Transform cameraTransform)
+    {
+        _transform = transformPlayer;
+        _camera = cameraTransform;
+    }
+
+    public void Move(Vector2 input, bool isSprinting)
+    {
+        if (input.magnitude < 0.1f) return;
+       
+        Vector3 forward = _camera.transform.forward;
+        Vector3 right = _camera.transform.right;
+        forward.y = 0;
+        right.y = 0;
+        forward.Normalize();
+        right.Normalize();
+
+        Vector3 moveDirection = forward * input.y + right * input.x;
+        moveDirection.Normalize();
+
+        float speed = moveSpeed * (isSprinting ? sprintSpeedMultiplier : 1f);
+        Vector3 move = moveDirection * speed * Time.deltaTime;
+
+        _transform.Translate(move, Space.World);
+
+        if (moveDirection != Vector3.zero)
+        {
+            Quaternion targetRotation = Quaternion.LookRotation(moveDirection);
+            _transform.rotation = Quaternion.Slerp(_transform.rotation, targetRotation, rotationLerp * Time.deltaTime);
+        }
+    }
+}
+
+public class AnimationController
+{
+    private Animator _animator;
+    private float _currentMoveSpeed = 0f;
+    private float _targetMoveSpeed = 0f;
+    private float _speedLerpRate = 10f;
+
+
+    public void Initialize(Animator animator)
+    {
+        _animator = animator;
+    }
+
+    public void SetTargetMoveSpeed(float speed)
+    {
+        _targetMoveSpeed = speed;
+    }
+
+    public void Update()
+    {
+        _currentMoveSpeed = Mathf.Lerp(_currentMoveSpeed, _targetMoveSpeed, Time.deltaTime * _speedLerpRate);
+        _animator.SetFloat("Speed", _currentMoveSpeed);
+    }
+
+    public void SetLookingPhone(bool value) => _animator.SetBool("IsLookingPhone", value);
+}
+
+public class StaminaSystem 
+{
+    public float maxStamina = 100f;
+    public float sprintStaminaDrainRate = 20f;
+    public float staminaRegenRate = 15f;
+
+    private float _currentStamina;
+
+     
+    public void Initialize() => _currentStamina = maxStamina;
+
+    public void UpdateStamina(bool isSprintingPressed, bool isMoving)
+    {
+        if (isSprintingPressed && _currentStamina > 0 && isMoving)
+        {
+            _currentStamina -= sprintStaminaDrainRate * Time.deltaTime;
+            _currentStamina = Mathf.Max(0, _currentStamina);
+        }
+        else if (_currentStamina < maxStamina && !isMoving)
+        {
+            _currentStamina += staminaRegenRate * Time.deltaTime;
+        }
+    }
+
+    public bool ShouldSprint(bool isSprintingPressed, bool isMoving) => isSprintingPressed && isMoving && _currentStamina > 0;
+
+    public float GetStamina() => _currentStamina;
+}
+public class StateSyncSystem
+{
+    private float sendInterval = 0.05f;
+
+    private float _lastSendTime;
+    private Vector3 _lastSentPosition;
+
+    public void SendIfChanged(PlayerController controller)
+    {
+        Debug.Log("SendIfChanged call");
+        if (Time.time - _lastSendTime < sendInterval) return;
+        Debug.Log("SendIfChanged time");
+        var pos = controller.transform.position;
+        if ((pos - _lastSentPosition).sqrMagnitude > 0.01f)
+        {
+            Debug.Log("SendIfChanged pos change");
+            var playerPositionUpdate = new PlayerPositionUpdate()
+            {
+                PlayerId = NetworkManager.Instance.PlayerId,
+                X = pos.x,
+                Y = pos.y,
+                Z = pos.z,
+                Yaw = controller.transform.eulerAngles.y,
+            };
+            NetworkManager.Instance?.SendMovementUpdate(playerPositionUpdate);
+            _lastSentPosition = pos;
+            _lastSendTime = Time.time;
+        }
+    }
+    
+    public void SendStateUpdate(PlayerStateType state)
+    {
+        var stateUpdate = new PlayerStateUpdate
+        {
+            MessageType = "PlayerStateUpdate",
+            PlayerId = NetworkManager.Instance.PlayerId,
+            PlayerState = (int)state,
+        };
+
+        NetworkManager.Instance?.SendStateUpdate(stateUpdate);
+    }
+}
+
+public class StateController
+{
+    private Dictionary<Type, IPlayerState> _states = new Dictionary<Type, IPlayerState>();
+    private IPlayerState _currentState;
+
+    public void Initialize(PlayerController controller)
+    {
+        _states[typeof(IdleState)] = new IdleState(controller);
+        _states[typeof(MoveState)] = new MoveState(controller);
+        _states[typeof(SprintState)] = new SprintState(controller);
+        _states[typeof(PhoneState)] = new PhoneState(controller);
+        
+        _currentState = _states[typeof(IdleState)];
+        _currentState.Enter();
+    }
+
+    public void ChangeState<T>() where T : IPlayerState
+    {
+        var newState = (T)_states[typeof(T)];
+        _currentState?.Exit();
+        _currentState = newState;
+        _currentState.Enter();
+    }
+    
+    public void OnPhoneToggle(bool isPhoneOpen)
+    {
+        _currentState?.OnPhoneToggle(isPhoneOpen);
+    }
+    
+    public void Update()
+    {
+        _currentState?.Update();
+    }
+}
+
+public interface IPlayerState
+{
+    void Enter();
+    void Exit();
+    void Update();
+    void OnPhoneToggle(bool isPhoneOpen);
+}
+
+public class IdleState : IPlayerState
+{
+    private PlayerController _controller;
+
+    public IdleState(PlayerController controller) => _controller = controller;
+
+    public void Enter()
+    {
+        _controller.GetAnimationController().SetTargetMoveSpeed(0f);
+        _controller.GetStateSyncSystem().SendStateUpdate(PlayerStateType.Idle);
+    }
+
+    public void Update()
+    {
+        var input = _controller.GetInputHandler().GetMoveInput();
+
+        if (input.magnitude > 0.1f)
+        {
+            _controller.GetStateController().ChangeState<MoveState>();
+        }
+    }
+
+    public void Exit() { }
+
+    public void OnPhoneToggle(bool isPhoneOpen)
+    {
+        if (isPhoneOpen)
+            _controller.GetStateController().ChangeState<PhoneState>();
+    }
+}
+
+public class MoveState : IPlayerState
+{
+    private PlayerController _controller;
+
+    public MoveState(PlayerController controller) => _controller = controller;
+
+    public void Enter()
+    {
+        _controller.GetAnimationController().SetTargetMoveSpeed(1f); 
+        _controller.GetStateSyncSystem().SendStateUpdate(PlayerStateType.Move);
+    }
+
+    public void Update()
+    {
+        var inputHandler = _controller.GetInputHandler();
+        var movementController = _controller.GetMovementController();
+
+        var moveInput = inputHandler.GetMoveInput();
+        bool isSprintPressed = inputHandler.IsSprintPressed();
+        bool isSprinting = _controller.GetStaminaSystem().ShouldSprint(isSprintPressed, moveInput.magnitude > 0.1f);
+
+        movementController.Move(moveInput, isSprinting);
+        
+        if (isSprinting)
+        {
+            _controller.GetStateController().ChangeState<SprintState>();
+        }
+    }
+
+    public void Exit() { }
+
+    public void OnPhoneToggle(bool isPhoneOpen)
+    {
+        if (isPhoneOpen)
+            _controller.GetStateController().ChangeState<PhoneState>();
+    }
+}
+
+
+public class SprintState : IPlayerState
+{
+    private PlayerController _controller;
+
+    public SprintState(PlayerController controller) => _controller = controller;
+
+    public void Enter()
+    {
+        _controller.GetAnimationController().SetTargetMoveSpeed(2f); 
+        _controller.GetStateSyncSystem().SendStateUpdate(PlayerStateType.Sprint);
+    }
+
+    public void Update()
+    {
+        var inputHandler = _controller.GetInputHandler();
+        var movementController = _controller.GetMovementController();
+
+        var moveInput = inputHandler.GetMoveInput();
+        bool isSprintPressed = inputHandler.IsSprintPressed();
+        
+        _controller.GetStaminaSystem().UpdateStamina(isSprintPressed, moveInput.magnitude > 0.1f);
+
+        bool isSprinting = _controller.GetStaminaSystem().ShouldSprint(isSprintPressed, moveInput.magnitude > 0.1f);
+
+        movementController.Move(moveInput, isSprinting);
+        
+        if (!isSprinting)
+        {
+            _controller.GetStateController().ChangeState<MoveState>();
+        }
+    }
+
+    public void Exit() { }
+
+    public void OnPhoneToggle(bool isPhoneOpen)
+    {
+        if (!isPhoneOpen)
+            _controller.GetStateController().ChangeState<PhoneState>();
+    }
+}
+
+public class PhoneState : IPlayerState
+{
+    private PlayerController _controller;
+
+    public PhoneState(PlayerController controller) => _controller = controller;
+
+    public void Enter()
+    {
+        _controller.GetAnimationController().SetLookingPhone(true);
+        _controller.GetAnimationController().SetTargetMoveSpeed(0f); 
+        //_controller.DisableCamera(); // _controller.GetCameraController().enabled = false;
+        _controller.GetStateSyncSystem().SendStateUpdate(PlayerStateType.Phone);
+    }
+
+    public void Exit()
+    {
+        _controller.GetAnimationController().SetLookingPhone(false);
+        //_controller.EnableCamera();
+    }
+
+    public void Update()
+    {
+        
+    }
+
+    public void OnPhoneToggle(bool isPhoneOpen)
+    {
+        if (!isPhoneOpen)
+        {
+            _controller.GetStateController().ChangeState<IdleState>();
+        }
+    }
+    
+}
+
+public enum PlayerStateType
+{
+    Idle = 0,
+    Move = 1,
+    Sprint = 2,
+    Phone =3
+}
+    
+    
+    
+    
+    /*[Header("=== References ===")]
      private Camera _mainCamera;
     [SerializeField] private CameraController _cameraController;
     [SerializeField] private CharacterTypeController _characterTypeController;
@@ -294,5 +736,4 @@ public class PlayerController : MonoBehaviour
     {
         // Логика доставки заказа
         Debug.Log("TryDeliverOrder");
-    }
-}
+    }*/

@@ -30,14 +30,13 @@ public class NewPlayerMessageHandler : ITcpMessageHandler
               
                 if (playerRemote != null)
                 {
-                    playerRemote.typeCharacter = newPlayer.TypeCharacter;
+                    playerRemote.TypeCharacter = newPlayer.TypeCharacter;
                     playerRemote.PlayerId = newPlayer.PlayerId;
                     playerRemote.Username = newPlayer.Username;
-                    playerRemote.typeCharacter = newPlayer.TypeCharacter;
                 }
                 playerRemote.SetUpCharacter();
                 _networkManager.RemotePlayers[newPlayer.PlayerId] = playerRemote;
-                playerRemote.UpdateState(newPlayer.X, newPlayer.Y, newPlayer.Z, newPlayer.Yaw, newPlayer.MoveX, newPlayer.MoveZ);  
+                playerRemote.UpdatePos(newPlayer.X, newPlayer.Y, newPlayer.Z, newPlayer.Yaw);  
                 _networkManager.newPlayerConnected?.Invoke(playerRemote?.Username);
             }
         }

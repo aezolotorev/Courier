@@ -18,5 +18,5 @@ public class Player
     public string? CurrentOrderId { get; set; } // ID текущего заказа
     public int DeliveriesCompleted { get; set; } = 0;
     public NetworkStream TcpStream { get; set; }
-    public string AnimationState { get; set; } = "Idle";
+    public int PlayerState { get; set; }
 }

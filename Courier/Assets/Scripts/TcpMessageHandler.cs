@@ -10,7 +10,7 @@ public class TcpMessageHandler
         {
             new NewPlayerMessageHandler(networkManager),
             new OrderMessageHandler(networkManager),
-            new RemoteAnimationStatHandler(networkManager),
+            new RemoteStateHandler(networkManager),
             new ExitPlayerMessageHandler(networkManager)
         };
     }

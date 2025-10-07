@@ -120,11 +120,11 @@ public class TcpServer
 
                     Console.WriteLine("ПРИШЕЛ JSON: " + json + "от игрока" + playerId);
                     // Обрабатываем AnimationStateUpdate
-                    if (json.Contains("\"AnimationState\""))
+                    if (json.Contains("\"PlayerStateUpdate\""))
                     {
-                        var updates = JsonConvert.DeserializeObject<AnimationStateUpdate>(json);
+                        var updates = JsonConvert.DeserializeObject<PlayerStateUpdate>(json);
                         
-                        HandleAnimationState(playerId, updates.AnimationState);
+                        HandlePlayerState(playerId, updates.PlayerState);
                         continue;
                     }
 
@@ -145,32 +145,32 @@ public class TcpServer
         }
     }
     
-    private void HandleAnimationState(string playerId, string animState)
+    private void HandlePlayerState(string playerId, int playerState)
     {
         var player = PlayerManager.GetPlayer(playerId);
         if (player != null)
         {
-            player.AnimationState = animState; // сохраняем для новых игроков
+            player.PlayerState = playerState; // сохраняем для новых игроков
         }
 
-        var update = new AnimationStateUpdate
+        var update = new PlayerStateUpdate
         {
             PlayerId = playerId,
-            AnimationState = animState
+            PlayerState = playerState
         };
 
-        _ = BroadcastAnimationState(update);
+        _ = BroadcastPlayerState(update);
     }
 
-    private async Task BroadcastAnimationState(AnimationStateUpdate update)
+    private async Task BroadcastPlayerState(PlayerStateUpdate update)
     {
-        var animUpdate = new AnimationStateUpdate { PlayerId = update.PlayerId, AnimationState = update.AnimationState }; 
+        var animUpdate = new PlayerStateUpdate { PlayerId = update.PlayerId, PlayerState =  update.PlayerState }; 
         
         ConvertDataToBytes(animUpdate, out var data, out var lengthBytes);
 
         foreach (var player in PlayerManager.GetAllPlayers())
         {
-            if (player.TcpStream == null || !player.TcpStream.CanWrite) continue;
+            if (player.TcpStream == null || !player.TcpStream.CanWrite|| player.Id == update.PlayerId) continue;
 
             try
             {
@@ -186,10 +186,10 @@ public class TcpServer
         {
             if (player.Id == newPlayerId) continue;
 
-            var update = new AnimationStateUpdate
+            var update = new PlayerStateUpdate
             {
                 PlayerId = player.Id,
-                AnimationState = player.AnimationState
+                PlayerState = player.PlayerState
             };
             
             await SendDataByTCPStream(update, stream);
@@ -282,8 +282,6 @@ public class TcpServer
             Y = playerNew.Y,
             Z = playerNew.Z,
             Yaw = playerNew.Yaw,
-            MoveX = 0,
-            MoveZ = 0,
         };
       
         
